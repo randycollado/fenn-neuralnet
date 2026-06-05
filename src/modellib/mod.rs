@@ -14,6 +14,13 @@ pub enum Activation {
     ReLU,
 }
 
+#[derive(PartialEq, Eq)]
+pub enum EpochLog
+{
+    Detailed,
+    Sparse
+}
+
 pub enum LossKind
 {
     SquareResid,
@@ -174,25 +181,53 @@ impl Model {
         post_act.to_vec()
     }
 
-    pub fn train(&mut self, learning_rate: f64, x: &FennVector, y_actual: &FennVector, stop_error_val: f64, print_epochs: bool) -> Result<(), Errors>
+    pub fn predict_and_cache(&mut self, x: &FennVector) -> Result<FennVector, Errors>
     {
-        self.train_stats.borrow_mut().reset();
-        while self.train_stats.borrow_mut().loss > stop_error_val
-        {
-            let y_predict = self.predict(&x, true).expect("Something went wrong");
-            self.train_stats.borrow_mut().loss = self.calc_loss(&y_predict, y_actual)
-                            .fold(0., |x, y| x + y);
-            self.backprop(&y_predict, y_actual, learning_rate);
-            self.train_stats.borrow_mut().num_epochs+=1;
-            if print_epochs
-            {
-                println!("=================== Epoch {} ===================", self.train_stats.borrow_mut().num_epochs);
-                println!("X:        \n{}", &x);
-                println!("Prediction: {}", &y_predict);
-                println!("Actual:     {}", &y_actual);
-                println!("Loss:       {}", self.train_stats.borrow_mut().loss)
+        // Reset cache before prediction
+        self.train_stats.borrow_mut().layer_inputs.clear();
+        self.train_stats.borrow_mut().last_activations.clear();
+
+        // Predict with caching
+        self.predict(x, true)
+    }
+
+    pub fn train(&mut self, learning_rate: f64, max_epochs: u64, stop_loss_val: f64, print_epochs: EpochLog, train_data: &Vec<(FennVector, FennVector)>) -> Result<(), Errors>
+    {
+        for epoch in 0..max_epochs {
+                let mut epoch_loss = 0.0;
+
+                for (x, y_actual) in train_data.iter() {
+                    let y_pred = self.predict_and_cache(x).expect("Prediction failed");
+                    let sample_loss = self.calc_loss(&y_pred, y_actual)
+                        .fold(0.0, |acc, &val| acc + val);
+                    epoch_loss += sample_loss;
+
+                    self.backprop(&y_pred, y_actual, learning_rate);
+
+                    if print_epochs == EpochLog::Detailed
+                    {
+                        println!("=================== Epoch {} ===================", self.train_stats.borrow_mut().num_epochs);
+                        println!("X:        \n{}", &x);
+                        println!("Prediction: {}", &y_pred);
+                        println!("Actual:     {}", &y_actual);
+                        println!("Loss:       {}", self.train_stats.borrow_mut().loss)
+                    }
+                }
+
+                epoch_loss /= train_data.len() as f64;
+
+                if print_epochs == EpochLog::Sparse
+                {
+                    if epoch % 100 == 0 {
+                        println!("Epoch {}: Loss = {:.6}", epoch, epoch_loss);
+                    }
+                }
+
+                if epoch_loss < stop_loss_val{
+                    println!("Converged at epoch {} with loss {:.6}", epoch, epoch_loss);
+                    break;
+                }
             }
-        }
         Ok(())
     }
 

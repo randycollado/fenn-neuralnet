@@ -321,6 +321,10 @@ impl FennVector{
                                   .map(f))
     }
 
+    pub fn sum(&self) -> f64
+    {
+        self.fold(0.0, move |l, r| l + r)
+    }
     pub fn fold<F: Fn(f64, &f64) -> f64>(&self, init: f64, f: F) -> f64
     {
         self.as_slice().iter().fold(init, f)
@@ -461,49 +465,6 @@ impl Mul for &FennMatrix
     }
 }
 
-impl Sub for FennMatrix
-{
-    type Output = Self;
-    fn sub(self, other: Self) -> Self
-    {
-        &self - &other
-    }
-}
-
-impl Sub<&FennMatrix> for FennMatrix
-{
-    type Output = FennMatrix;
-    fn sub(self, rhs: &FennMatrix) -> Self::Output
-    {
-        &self - rhs
-    }
-}
-
-impl Sub<FennMatrix> for &FennMatrix
-{
-    type Output = FennMatrix;
-    fn sub(self, rhs: FennMatrix) -> Self::Output
-    {
-        self - &rhs
-    }
-}
-
-impl Sub for &FennMatrix
-{
-    type Output = FennMatrix;
-    fn sub(self, other: &FennMatrix) -> Self::Output
-    {
-        assert_eq!(self.dim, other.dim, "Matrix dimensions must match for subtraction");
-        FennMatrix {
-            data: self.data.iter()
-                           .zip(&other.data)
-                           .map(|(l, r)| l - r)
-                           .collect(),
-            dim: self.dim,
-        }
-    }
-}
-
 impl Add<FennVector> for FennVector
 {
     type Output = FennVector;
@@ -617,6 +578,47 @@ impl Sub<Self> for &FennVector
                       .zip(rhs.as_slice())
                       .map(|(l, r)| l - r)
                       .collect())
+    }
+}
+
+impl Sub<Self> for FennMatrix
+{
+    type Output = FennMatrix;
+    fn sub(self, rhs: FennMatrix) -> Self::Output
+    {
+        (&self) - (&rhs)
+    }
+}
+
+impl Sub<FennMatrix> for &FennMatrix
+{
+    type Output = FennMatrix;
+    fn sub(self, rhs: FennMatrix) -> Self::Output
+    {
+        (self) - (&rhs)
+    }
+}
+
+impl Sub<&FennMatrix> for FennMatrix
+{
+    type Output = FennMatrix;
+    fn sub(self, rhs: &FennMatrix) -> Self::Output
+    {
+        (&self) - (rhs)
+    }
+}
+
+impl Sub<Self> for &FennMatrix
+{
+    type Output = FennMatrix;
+    fn sub(self, rhs: &FennMatrix) -> Self::Output
+    {
+        FennMatrix::from_vec(
+            self.data.as_slice()
+                      .iter()
+                      .zip(rhs.data.as_slice())
+                      .map(|(l, r)| l - r)
+                      .collect(), (self.dim.1, self.dim.0))
     }
 }
 

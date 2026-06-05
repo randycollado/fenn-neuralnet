@@ -4,166 +4,181 @@ mod modellib;
 mod matrixlib;
 mod util_lib;
 
-use std::io::{self, Write, Sink};
+use std::io::{self, Write, Sink, BufRead, BufReader};
+use std::fs::File;
+use std::path::Path;
 
 use modellib::{Model, Activation, LayerDescriptor};
 use matrixlib::FennMatrix;
 
+use crate::modellib::EpochLog::{self, Detailed, Sparse};
+use crate::modellib::WeightInitType::{self, One};
 use crate::{matrixlib::FennVector, modellib::ModelDescriptor};
 
-// enum Category{
-//     Str(String),
-//     Num(i32)
-// }
-// #[derive(Debug, Serialize, Deserialize)]
-// struct Record{
-//     sepal_length: f32,
-//     sepal_width:  f32,
-//     petal_length: f32,
-//     petal_width:  f32,
-//     species:      Category
-// }
 
-// fn read_dataset(path: &Path) -> Result<Vec<Record>, csv::Error>{
-//     let mut csv_rdr = csv::Reader::from_path(path)?;
-//     let mut data: Vec<Record> = Vec::new();
-//     for result in csv_rdr.deserialize(){
-//         let record: Record = result?;
-//         data.push(record);
-//     }
-//     Ok(data)
-// }
+fn load_iris_dataset(path: &str) -> Result<Vec<(FennVector, FennVector)>, std::io::Error> {
+    let file = File::open(path)?;
+    let reader = BufReader::new(file);
+    let mut data = Vec::new();
 
-// fn numerate_category(record: &mut Vec<Record>){
-//     let mut cats: HashMap<&str, i32> = HashMap::new();
-//     let mut num_cats = 0;
-//     record.iter_mut().for_each(|rec| match &rec.species {
-//             Category::Str(s) => {
-//                 match cats.get(s.as_str()) {
-//                     Some(category) => rec.species = Category::Num(*category),
-//                     None => {
-//                         cats.insert(s.as_str(), num_cats);
-//                         num_cats+=1;
-//                         rec.species = Category::Num(num_cats);
-//                     }
-//                 }
-//             }
-//             Category::Num(_) => {}
-//         }
-//     );
-// }
+    for line in reader.lines() {
+        let line = line?;
+        if line.is_empty() || line.starts_with("sepal") {
+            continue; // Skip header
+        }
 
-// fn main(){
+        let parts: Vec<&str> = line.split(',').collect();
+        if parts.len() < 5 {
+            continue;
+        }
 
-//     let x_train = vec![
-//         vec![1.0f64, 1.0f64],
-//         vec![1.0f64, 0.0f64],
-//         vec![0.0f64, 1.0f64],
-//         vec![0.0f64, 0.0f64],
-//     ];
-//     let y_test_xor = vec![
-//         vec![0.0f64],
-//         vec![1.0f64],
-//         vec![1.0f64],
-//         vec![0.0f64],
-//     ];
+        // Parse features: sepal_length, sepal_width, petal_length, petal_width
+        let features: Result<Vec<f64>, _> = parts[0..4]
+            .iter()
+            .map(|s| s.trim().parse::<f64>())
+            .collect();
 
-//     let y_test_nand = vec![
-//         vec![0.0f64],
-//         vec![1.0f64],
-//         vec![1.0f64],
-//         vec![1.0f64],
-//     ];
-//     let y_test_and = vec![
-//         vec![1.0f64],
-//         vec![0.0f64],
-//         vec![0.0f64],
-//         vec![0.0f64],
-//     ];
-//     let y_test_or = vec![
-//         vec![1.0f64],
-//         vec![1.0f64],
-//         vec![1.0f64],
-//         vec![0.0f64],
-//     ];
+        if let Ok(features) = features {
+            // Parse species and convert to label
+            let species = parts[4].trim();
+            let label = match species {
+                "Iris-setosa" => [0.0],
+                "Iris-versicolor" => [0.5],
+                "Iris-virginica" => [1.0],
+                _ => continue,
+            };
 
-//     let num_epochs = 100;
+            let x = FennVector::from_vec(features);
+            let y = FennVector::from_slice(&label);
+            data.push((x, y));
+        }
+    }
 
-//     let mut model = DeepModel::new();
-//     let _ = model.add_layer(Layer::Input(1)).unwrap();
-//     let _ = model.add_layer(Layer::Deep(5)).unwrap();
-//     let _ = model.add_layer(Layer::Output(1)).unwrap();
-//     let _ = model.init_random().unwrap();
-//     println!("{}", model);
-//     match model.predict(&vec![
-//             vec![1.0f64],
-//             vec![0.5f64],
-//             vec![-0.5f64]
-//         ]
-//     ){
-//         Ok(a) => for act in a.iter() {
-//             match act {
-//                 Model::Activation::Linear(v) => { println!("Activation: {:?}", v); }
-//             }
-//         }
-//         Err(e) => { panic!("{:?}", e) }
-//     }
-//     // //Try making a XOR-model
-//     // let _ = model.fit(&x_train, &y_train, num_epochs);
-//     // match model.predict(&x_test){
-//     //     Ok(a) => for act in a.iter() {
-//     //         match act {
-//     //             Model::Activation::Linear(v) => { println!("Activation: {:?}", v); }
-//     //         }
-//     //     }
-//     //     Err(e) => { panic!("{:?}", e) }
-//     // }
-//     // let root_path = Path::new("Datasets");
-//     // let iris_dataset_path = Path::new("IRIS-Flower/IRIS.csv");
-//     // let mut curr_path = PathBuf::new();
-//     // if let Ok(cwd) = std::env::current_dir(){
-//     //    curr_path = curr_path
-//     //                 .join(cwd)
-//     //                 .join(root_path)
-//     //                 .join(iris_dataset_path);
-//     // }
+    Ok(data)
+}
 
-//     // let data: Vec<Record>;
-//     // let data_result = read_dataset(&curr_path);
-//     // match data_result {
-//     //     Ok(inner) => { data = inner; }
-//     //     Err(err) => { panic!("{}: {:?}", err, curr_path.as_os_str()); }
-//     // };
+// Normalize features to [0, 1] range
+fn normalize_data(data: &mut [(FennVector, FennVector)]) {
+    if data.is_empty() {
+        return;
+    }
 
-//     // data.iter().for_each(|elem| {println!("{:?}\n", elem)});
-// }
+    // Find min and max for each feature
+    let num_features = data[0].0.len();
+    let mut mins = vec![f64::MAX; num_features];
+    let mut maxs = vec![f64::MIN; num_features];
+
+    for (x, _) in data.iter() {
+        for i in 0..num_features {
+            mins[i] = mins[i].min(x[i]);
+            maxs[i] = maxs[i].max(x[i]);
+        }
+    }
+
+    // Normalize
+    for (x, _) in data.iter_mut() {
+        for i in 0..num_features {
+            let range = maxs[i] - mins[i];
+            if range > 0.0 {
+                let normalized = (x[i] - mins[i]) / range;
+                // Create a new vector with normalized values
+                let mut features = vec![0.0; num_features];
+                for j in 0..num_features {
+                    features[j] = if i == j { normalized } else { x[j] };
+                }
+                *x = FennVector::from_vec(features);
+            }
+        }
+    }
+}
 
 fn main()
 {
-    let first = LayerDescriptor{ layer_size: (2, 2),
-                                                     weight_init_type: modellib::WeightInitType::Random((-5., 5.)),
-                                                     bias_init_type: modellib::WeightInitType::One,
-                                                     activation: Activation::Sig };
-    let hidden = LayerDescriptor{ layer_size: (2, 2),
-                                                     weight_init_type: modellib::WeightInitType::Random((-5., 5.)),
-                                                     bias_init_type: modellib::WeightInitType::One,
-                                                     activation: Activation::Sig };
-    let output = LayerDescriptor{ layer_size: (1, 2),
-                                                   weight_init_type: modellib::WeightInitType::Random((-5., 5.)),
-                                                   bias_init_type: modellib::WeightInitType::One,
-                                                   activation: Activation::Iden };
-    let layer_descs = vec![first, hidden, output];
-    let model_desc = ModelDescriptor{ layer_descriptors: layer_descs, loss_kind: modellib::LossKind::MSE};
-    let mut _model = Model::new(model_desc);
+    println!("Loading IRIS dataset...");
+    match load_iris_dataset("Datasets/IRIS-Flower/IRIS.csv") {
+        Ok(mut data) => {
+            println!("Loaded {} samples", data.len());
+            normalize_data(&mut data);
 
-    println!("{}", _model);
+            // Split into train/test (80/20)
+            let split_idx = (data.len() as f64 * 0.8) as usize;
+            let test_data = data.split_off(split_idx);
+            let train_data = data;
 
-    const LEARNING_RATE: f64 = 0.1;
-    const STOP_LOSS_VAL: f64 = 1e-8;
+            println!("Training samples: {}, Test samples: {}", train_data.len(), test_data.len());
 
-    let x = FennVector::from_slice(&[1., 1.]);
-    let y = FennVector::from_slice(&[1.]);
-    let mut curr_loss = f64::MAX;
-    let mut epoch = 0usize;
-    _model.train(LEARNING_RATE, &x, &y, STOP_LOSS_VAL, true);
+            // Create model
+            let first = LayerDescriptor{
+                layer_size: (8, 4),  // 4 IRIS features -> 8 neurons
+                weight_init_type: modellib::WeightInitType::One,//modellib::WeightInitType::Random((-0.1, 0.1)),
+                bias_init_type: modellib::WeightInitType::Zero,
+                activation: Activation::Sig
+            };
+            let hidden = LayerDescriptor{
+                layer_size: (4, 8),  // 8 -> 4 neurons
+                weight_init_type: modellib::WeightInitType::One,//modellib::WeightInitType::Random((-0.1, 0.1)),
+                bias_init_type: modellib::WeightInitType::Zero,
+                activation: Activation::Sig
+            };
+            let output = LayerDescriptor{
+                layer_size: (1, 4),  // 4 -> 1 output
+                weight_init_type: modellib::WeightInitType::One,//modellib::WeightInitType::Random((-0.1, 0.1)),
+                bias_init_type: modellib::WeightInitType::Zero,
+                activation: Activation::Iden
+            };
+
+            let layer_descs = vec![first, hidden, output];
+            let model_desc = ModelDescriptor{
+                layer_descriptors: layer_descs,
+                loss_kind: modellib::LossKind::MSE
+            };
+
+            let mut model = Model::new(model_desc);
+
+            //println!("{}", model);
+
+            // Training parameters
+            const LEARNING_RATE: f64 = 0.05;
+            const MAX_EPOCHS: u64 = 5000;
+            const STOP_LOSS_VAL: f64 = 1e-2;
+            const PRINT_EPOCHS: EpochLog = Sparse;
+
+            // Train on all samples for multiple epochs
+            println!("\n=== Starting Training ===");
+            model.train(LEARNING_RATE, MAX_EPOCHS, STOP_LOSS_VAL, PRINT_EPOCHS, &train_data);
+
+            // Test on test set
+            println!("\n=== Testing ===");
+            let mut correct = 0;
+            let mut test_loss = 0.0;
+
+            for (x, y_actual) in test_data.iter() {
+                let y_pred = model.predict(x, false).expect("Prediction failed");
+                let sample_loss = model.calc_loss(&y_pred, y_actual)
+                    .fold(0.0, |acc, &val| acc + val);
+                test_loss += sample_loss;
+
+                // Check if prediction is close to actual (within 0.2)
+                let pred_val = y_pred[0];
+                let actual_val = y_actual[0];
+                if (pred_val - actual_val).abs() < 0.2 {
+                    correct += 1;
+                }
+
+                if test_data.len() < 20 {
+                    println!("Pred: {:.4}, Actual: {:.4}, Loss: {:.6}", pred_val, actual_val, sample_loss);
+                }
+            }
+
+            test_loss /= test_data.len() as f64;
+            let accuracy = (correct as f64 / test_data.len() as f64) * 100.0;
+
+            println!("\nTest Loss: {:.6}", test_loss);
+            println!("Accuracy (within 0.2): {:.2}%", accuracy);
+        }
+        Err(e) => {
+            println!("Error loading dataset: {}", e);
+            println!("Make sure IRIS.csv is at Datasets/IRIS-Flower/IRIS.csv");
+        }
+    }
 }
