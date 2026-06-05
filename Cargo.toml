@@ -7,5 +7,7 @@ edition = "2021"
 
 [dependencies]
 csv = "1.2.2"
+fnn = "0.1.1"
+libm = "0.2.16"
 rand = "0.8.5"
 

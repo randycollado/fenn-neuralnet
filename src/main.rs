@@ -7,9 +7,9 @@ mod util_lib;
 use std::io::{self, Write, Sink};
 
 use modellib::{Model, Activation, LayerDescriptor};
-use matrixlib::Matrix;
+use matrixlib::FennMatrix;
 
-use crate::matrixlib::Vector;
+use crate::{matrixlib::FennVector, modellib::ModelDescriptor};
 
 // enum Category{
 //     Str(String),
@@ -140,20 +140,30 @@ use crate::matrixlib::Vector;
 
 fn main()
 {
-    let hidden_0 = LayerDescriptor{ layer_size: (2, 2),
-                                                     weight_init_type: modellib::WeightInitType::Random((0., 1.)),
-                                                     activation: Activation::ReLU };
-    let hidden_1 = LayerDescriptor{ layer_size: (2, 2),
-                                                     weight_init_type: modellib::WeightInitType::Random((0., 1.)),
-                                                     activation: Activation::ReLU };
-    let output = LayerDescriptor{ layer_size: (2, 1),
-                                                   weight_init_type: modellib::WeightInitType::Random((0., 1.)),
-                                                   activation: Activation::Sig };
-    let desc = vec![hidden_0, hidden_1, output];
-    let _model = Model::new(desc);
-    let x = Vector::from_slice(&[1., 1.]);
-    let x_in = x.clone();
-    let y =_model.predict(x);
+    let first = LayerDescriptor{ layer_size: (2, 2),
+                                                     weight_init_type: modellib::WeightInitType::Random((-5., 5.)),
+                                                     bias_init_type: modellib::WeightInitType::One,
+                                                     activation: Activation::Sig };
+    let hidden = LayerDescriptor{ layer_size: (2, 2),
+                                                     weight_init_type: modellib::WeightInitType::Random((-5., 5.)),
+                                                     bias_init_type: modellib::WeightInitType::One,
+                                                     activation: Activation::Sig };
+    let output = LayerDescriptor{ layer_size: (1, 2),
+                                                   weight_init_type: modellib::WeightInitType::Random((-5., 5.)),
+                                                   bias_init_type: modellib::WeightInitType::One,
+                                                   activation: Activation::Iden };
+    let layer_descs = vec![first, hidden, output];
+    let model_desc = ModelDescriptor{ layer_descriptors: layer_descs, loss_kind: modellib::LossKind::MSE};
+    let mut _model = Model::new(model_desc);
+
     println!("{}", _model);
-    println!("Prediction from {}: {}", x_in, &y);
+
+    const LEARNING_RATE: f64 = 0.1;
+    const STOP_LOSS_VAL: f64 = 1e-8;
+
+    let x = FennVector::from_slice(&[1., 1.]);
+    let y = FennVector::from_slice(&[1.]);
+    let mut curr_loss = f64::MAX;
+    let mut epoch = 0usize;
+    _model.train(LEARNING_RATE, &x, &y, STOP_LOSS_VAL, true);
 }
