@@ -11,3 +11,11 @@ fnn = "0.1.1"
 libm = "0.2.16"
 rand = "0.8.5"
 
+[profile.release]
+opt-level = 3          # Maximum speed optimizations (Default for release)
+lto = true             # Enables Link-Time Optimization across your crates
+codegen-units = 1      # Reduces parallel generation blocks for better global optimization
+panic = "abort"        # Removes stack unwinding overhead on panics
+
+[profile.test]
+opt-level = 3          # Tests run real training; debug-mode would take minutes

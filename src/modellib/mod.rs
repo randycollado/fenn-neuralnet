@@ -1,5 +1,11 @@
 #![allow(unused)]
 
+macro_rules! normalized_float_with_bound{
+    ($f: expr, $upper_bound: expr) => {
+        ($f.is_finite() && $f < $upper_bound)
+    };
+}
+
 use std::{cell::RefCell, collections::VecDeque, process::exit};
 
 use crate::matrixlib::{FennMatrix, FennVector, Errors};
@@ -32,6 +38,34 @@ pub enum WeightInitType {
     One,
     Random((f64, f64)),
     Pre(FennMatrix)
+}
+
+#[derive(Copy, Clone, Debug)]
+pub enum Optimizer {
+    Sgd,
+    Adam { beta1: f64, beta2: f64, eps: f64 },
+}
+
+impl Optimizer {
+    pub fn adam_default() -> Self {
+        Optimizer::Adam { beta1: 0.9, beta2: 0.999, eps: 1e-8 }
+    }
+}
+
+#[derive(Debug)]
+struct AdamLayerState {
+    m_w: FennMatrix,
+    v_w: FennMatrix,
+    m_b: FennVector,
+    v_b: FennVector,
+}
+
+#[derive(Debug, Clone)]
+pub struct EvalReport {
+    pub loss: f64,
+    pub accuracy: f64,
+    pub correct: usize,
+    pub total: usize,
 }
 #[derive(Debug, Clone)]
 struct TrainingStats
@@ -86,7 +120,8 @@ pub struct LayerDescriptor {
 }
 pub struct ModelDescriptor {
     pub layer_descriptors: Vec<LayerDescriptor>,
-    pub loss_kind: LossKind
+    pub loss_kind: LossKind,
+    pub optimizer: Optimizer,
 }
 
 
@@ -106,6 +141,9 @@ impl std::fmt::Display for Activation
 pub struct Model {
     layers: Vec<Layer>,
     loss_kind: LossKind,
+    optimizer: Optimizer,
+    adam_state: Vec<AdamLayerState>,
+    step: u64,
 
     train_stats: RefCell<TrainingStats>
 }
@@ -121,7 +159,7 @@ impl Activation {
     }
     fn inv(&self, input: &FennMatrix) -> FennMatrix {
         match self {
-            Activation::Iden => input.clone(),
+            Activation::Iden => input.map(|_| 1.0),
             Activation::Tanh => input.map(|x: &f64| activator::Tanh::derivative(*x)),
             Activation::Sig  => input.map(|x: &f64| activator::Sigmoid::derivative(*x)),
             Activation::ReLU => input.map(|x: &f64| activator::ReLU::derivative(*x)),
@@ -154,11 +192,23 @@ impl Layer {
 
 impl Model {
     pub fn new(model_desc: ModelDescriptor) -> Self {
+        let layers: Vec<Layer> = model_desc.layer_descriptors.into_iter().map(Layer::new).collect();
+        let adam_state = match model_desc.optimizer {
+            Optimizer::Adam { .. } => layers.iter().map(|l| AdamLayerState {
+                m_w: FennMatrix::new(l.dim),
+                v_w: FennMatrix::new(l.dim),
+                m_b: FennVector::new(l.dim.0),
+                v_b: FennVector::new(l.dim.0),
+            }).collect(),
+            Optimizer::Sgd => Vec::new(),
+        };
         Model {
-            layers: model_desc.layer_descriptors.into_iter().map(Layer::new).collect(),
+            layers,
             loss_kind: model_desc.loss_kind,
-
-            train_stats: TrainingStats::default().into()
+            optimizer: model_desc.optimizer,
+            adam_state,
+            step: 0,
+            train_stats: TrainingStats::default().into(),
         }
     }
 
@@ -198,9 +248,21 @@ impl Model {
 
                 for (x, y_actual) in train_data.iter() {
                     let y_pred = self.predict_and_cache(x).expect("Prediction failed");
-                    let sample_loss = self.calc_loss(&y_pred, y_actual)
-                        .fold(0.0, |acc, &val| acc + val);
+                    let sample_loss = self.calc_loss(&y_pred, y_actual).sum();
+
+                    #[cfg(debug_assertions)]
+                    if !normalized_float_with_bound!(sample_loss, 1e5)
+                    {
+                        return Ok(());
+                    }
+
                     epoch_loss += sample_loss;
+
+                    #[cfg(debug_assertions)]
+                    if !normalized_float_with_bound!(epoch_loss, 1e8)
+                    {
+                        return Ok(());
+                    }
 
                     self.backprop(&y_pred, y_actual, learning_rate);
 
@@ -214,7 +276,13 @@ impl Model {
                     }
                 }
 
-                epoch_loss /= train_data.len() as f64;
+                epoch_loss /= (train_data.len() as f64);
+
+                #[cfg(debug_assertions)]
+                if !normalized_float_with_bound!(epoch_loss, 1e8)
+                {
+                    return Ok(());
+                }
 
                 if print_epochs == EpochLog::Sparse
                 {
@@ -223,7 +291,7 @@ impl Model {
                     }
                 }
 
-                if epoch_loss < stop_loss_val{
+                if epoch_loss < stop_loss_val {
                     println!("Converged at epoch {} with loss {:.6}", epoch, epoch_loss);
                     break;
                 }
@@ -231,25 +299,43 @@ impl Model {
         Ok(())
     }
 
+    // Classification eval: mean per-sample loss and argmax-match accuracy.
+    pub fn evaluate(&self, data: &[(FennVector, FennVector)]) -> EvalReport {
+        let mut total_loss = 0.0;
+        let mut correct = 0;
+        for (x, y_actual) in data.iter() {
+            let y_pred = self.predict(x, false).expect("Prediction failed");
+            total_loss += self.calc_loss(&y_pred, y_actual).sum();
+            if y_pred.argmax() == y_actual.argmax() {
+                correct += 1;
+            }
+        }
+        let total = data.len();
+        let denom = total.max(1) as f64;
+        EvalReport {
+            loss: total_loss / denom,
+            accuracy: correct as f64 / denom,
+            correct,
+            total,
+        }
+    }
+
     // TODO: Should really be a matrix
     fn compute_losses_for_epoch(&mut self, y_predict: &FennVector, y_actual: &FennVector) -> VecDeque<FennVector>
     {
         let mut losses = VecDeque::with_capacity(self.layers.len());
-        let mut last_loss = (y_predict - y_actual).element_wise_mult(&self.layers.last()
-                                                                                         .expect("msg")
-                                                                                         .activation.inv(self.train_stats
-                                                                                                                    .borrow()
-                                                                                                                    .last_activations
-                                                                                                                    .last().expect("msg")
-                                                                                                                    .0.to_matrix_ref()).to_vec().expect("msg"));
+        let stats = self.train_stats.borrow();
+        let output_deriv = self.layers.last().expect("msg")
+            .activation.inv(stats.last_activations.last().expect("msg").0.to_matrix_ref())
+            .move_to_vec();
+        let last_loss = (y_predict - y_actual).element_wise_mult(&output_deriv);
         losses.push_front(last_loss);
         for (i, l) in self.layers.iter().enumerate().rev().skip(1)
         {
-            // Get the NEXT layer's weights (the layer we're backpropagating from)
             let next_layer_weights = &self.layers[i + 1].weights;
-            let deriv = l.activation.inv(self.train_stats.borrow().last_activations[i].0.to_matrix_ref()).to_vec().expect("Should be vec");
-            let a = next_layer_weights.transpose() * losses.front().expect("msg").to_matrix();
-            let last_loss = a.to_vec().expect("Should be vec").element_wise_mult(&deriv);
+            let deriv = l.activation.inv(stats.last_activations[i].0.to_matrix_ref()).move_to_vec();
+            let propagated = next_layer_weights.mul_transposed_lhs_vec(losses.front().expect("msg"));
+            let last_loss = propagated.element_wise_mult(&deriv);
             losses.push_front(last_loss);
         }
         losses
@@ -267,18 +353,33 @@ impl Model {
     {
         let losses = self.compute_losses_for_epoch(y_predict, y_actual);
 
-        let stats = self.train_stats.borrow();
-        for (i, loss) in losses.iter().enumerate() {
-            let input = &stats.layer_inputs[i];
-
-            // Compute weight gradient as outer product: loss ⊗ input
-            let loss_matrix = loss.to_matrix();  // (n_out, 1)
-            let input_matrix = input.to_matrix().transpose();  // (1, n_in) -> (n_in, 1)
-            let weight_gradient = &loss_matrix * &input_matrix;  // (n_out, 1) * (1, n_in) = (n_out, n_in)
-
-            // Update weights and bias
-            self.layers[i].weights = &self.layers[i].weights - &(learning_rate * &weight_gradient);
-            self.layers[i].bias = &self.layers[i].bias - loss.map(|g| learning_rate * g);
+        match self.optimizer {
+            Optimizer::Sgd => {
+                let stats = self.train_stats.borrow();
+                for (i, loss) in losses.iter().enumerate() {
+                    let input = &stats.layer_inputs[i];
+                    self.layers[i].weights.sub_outer_product_scaled(learning_rate, loss, input);
+                    self.layers[i].bias.sub_scaled(learning_rate, loss);
+                }
+            }
+            Optimizer::Adam { beta1, beta2, eps } => {
+                self.step += 1;
+                let bias_corr1 = 1.0 - beta1.powi(self.step as i32);
+                let bias_corr2 = 1.0 - beta2.powi(self.step as i32);
+                let stats = self.train_stats.borrow();
+                for (i, loss) in losses.iter().enumerate() {
+                    let input = &stats.layer_inputs[i];
+                    let state = &mut self.adam_state[i];
+                    self.layers[i].weights.adam_update_outer(
+                        &mut state.m_w, &mut state.v_w, loss, input,
+                        learning_rate, beta1, beta2, eps, bias_corr1, bias_corr2,
+                    );
+                    self.layers[i].bias.adam_update(
+                        &mut state.m_b, &mut state.v_b, loss,
+                        learning_rate, beta1, beta2, eps, bias_corr1, bias_corr2,
+                    );
+                }
+            }
         }
     }
 }
