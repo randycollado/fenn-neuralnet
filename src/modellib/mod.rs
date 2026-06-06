@@ -67,6 +67,14 @@ pub struct EvalReport {
     pub correct: usize,
     pub total: usize,
 }
+
+#[derive(Debug, Clone)]
+pub struct RegressionReport {
+    pub mse: f64,
+    pub mae: f64,
+    pub r2: f64,
+    pub total: usize,
+}
 #[derive(Debug, Clone)]
 struct TrainingStats
 {
@@ -316,6 +324,45 @@ impl Model {
             loss: total_loss / denom,
             accuracy: correct as f64 / denom,
             correct,
+            total,
+        }
+    }
+
+    // Regression eval: element-wise MSE/MAE and a global R^2 across all outputs.
+    pub fn evaluate_regression(&self, data: &[(FennVector, FennVector)]) -> RegressionReport {
+        let total = data.len();
+        if total == 0 {
+            return RegressionReport { mse: 0.0, mae: 0.0, r2: 0.0, total: 0 };
+        }
+        let output_dim = data[0].1.len();
+        let n_elements = (total * output_dim) as f64;
+
+        let mut y_sum = vec![0f64; output_dim];
+        for (_, y) in data.iter() {
+            for i in 0..output_dim {
+                y_sum[i] += y[i];
+            }
+        }
+        let y_mean: Vec<f64> = y_sum.iter().map(|s| s / total as f64).collect();
+
+        let mut sse = 0.0;
+        let mut sae = 0.0;
+        let mut sst = 0.0;
+        for (x, y_actual) in data.iter() {
+            let y_pred = self.predict(x, false).expect("Prediction failed");
+            for i in 0..output_dim {
+                let err = y_actual[i] - y_pred[i];
+                sse += err * err;
+                sae += err.abs();
+                let dev = y_actual[i] - y_mean[i];
+                sst += dev * dev;
+            }
+        }
+
+        RegressionReport {
+            mse: sse / n_elements,
+            mae: sae / n_elements,
+            r2: if sst > 0.0 { 1.0 - sse / sst } else { 0.0 },
             total,
         }
     }

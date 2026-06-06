@@ -7,6 +7,9 @@ pub mod util_lib;
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
+use rand::Rng;
+use rand::distributions::{Distribution, Uniform};
+
 use crate::matrixlib::FennVector;
 
 pub fn load_iris_dataset(path: &str) -> Result<Vec<(FennVector, FennVector)>, std::io::Error> {
@@ -44,6 +47,26 @@ pub fn load_iris_dataset(path: &str) -> Result<Vec<(FennVector, FennVector)>, st
     }
 
     Ok(data)
+}
+
+// Synthetic single-output regression: y = w·x + b + noise, with x, w, b ~ U(-1, 1)
+// and noise ~ U(-noise_mag, noise_mag). See sklearn.datasets.make_regression for inspiration
+pub fn make_regression(n_samples: usize, n_features: usize, noise_mag: f64) -> Vec<(FennVector, FennVector)> {
+    let mut rng = rand::thread_rng();
+    let unit = Uniform::new(-1.0, 1.0);
+
+    let true_w: Vec<f64> = (0..n_features).map(|_| unit.sample(&mut rng)).collect();
+    let true_b: f64 = unit.sample(&mut rng);
+
+    let mut data = Vec::with_capacity(n_samples);
+    for _ in 0..n_samples {
+        let x: Vec<f64> = (0..n_features).map(|_| unit.sample(&mut rng)).collect();
+        let signal: f64 = true_w.iter().zip(&x).map(|(w, xi)| w * xi).sum::<f64>() + true_b;
+        let noise = if noise_mag > 0.0 { rng.gen_range(-noise_mag..noise_mag) } else { 0.0 };
+        let y = signal + noise;
+        data.push((FennVector::from_vec(x), FennVector::from_vec(vec![y])));
+    }
+    data
 }
 
 // UCI optdigits: 65 comma-separated ints per line, no header.
