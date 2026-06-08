@@ -308,7 +308,7 @@ impl Model {
     }
 
     // Classification eval: mean per-sample loss and argmax-match accuracy.
-    pub fn evaluate(&self, data: &[(FennVector, FennVector)]) -> EvalReport {
+    pub fn evaluate_classification(&self, data: &[(FennVector, FennVector)]) -> EvalReport {
         let mut total_loss = 0.0;
         let mut correct = 0;
         for (x, y_actual) in data.iter() {

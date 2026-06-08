@@ -46,7 +46,7 @@ fn iris_classifier() {
     model.train(1e-3, 5000, 1e-4, EpochLog::Sparse, &train_data)
         .expect("training failed");
 
-    let report = model.evaluate(&test_data);
+    let report = model.evaluate_classification(&test_data);
     println!("IRIS — loss {:.6}, accuracy {:.2}% ({}/{})",
         report.loss, report.accuracy * 100.0, report.correct, report.total);
 

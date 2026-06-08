@@ -90,6 +90,14 @@ dependencies = [
  "csv",
  "fnn",
  "libm",
+ "matrixlib",
+ "rand",
+]
+
+[[package]]
+name = "matrixlib"
+version = "0.1.0"
+dependencies = [
  "rand",
 ]
 

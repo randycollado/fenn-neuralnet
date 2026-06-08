@@ -10,6 +10,7 @@ csv = "1.2.2"
 fnn = "0.1.1"
 libm = "0.2.16"
 rand = "0.8.5"
+matrixlib = { path = "../matrixlib" }
 
 [profile.release]
 opt-level = 3          # Maximum speed optimizations (Default for release)

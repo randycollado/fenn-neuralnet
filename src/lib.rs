@@ -1,8 +1,13 @@
 #![allow(unused)]
 
 pub mod modellib;
-pub mod matrixlib;
 pub mod util_lib;
+
+// matrixlib was extracted into its own crate; re-export so that
+// existing `crate::matrixlib::*` paths keep resolving unchanged.
+pub mod matrixlib {
+    pub use ::matrixlib::*;
+}
 
 use std::fs::File;
 use std::io::{BufRead, BufReader};

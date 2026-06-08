@@ -66,7 +66,7 @@ fn main() {
             model.train(LEARNING_RATE, MAX_EPOCHS, STOP_LOSS_VAL, PRINT_EPOCHS, &train_data);
 
             println!("\n=== Testing ===");
-            let report = model.evaluate(&test_data);
+            let report = model.evaluate_classification(&test_data);
             println!("Test Loss: {:.6}", report.loss);
             println!("Accuracy: {:.2}%  ({}/{})",
                 report.accuracy * 100.0, report.correct, report.total);
