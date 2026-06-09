@@ -2,6 +2,13 @@
 
 use crate::matrixlib::FennVector;
 
+#[macro_export]
+macro_rules! normalized_float_with_bound{
+    ($f: expr, $upper_bound: expr) => {
+        ($f.is_finite() && $f < $upper_bound)
+    };
+}
+
 // Per-feature min-max normalize into [0, 1]. No-ops constant features.
 pub fn normalize_data(data: &mut [(FennVector, FennVector)]) {
     if data.is_empty() {

@@ -1,9 +1,10 @@
 use rand::seq::SliceRandom;
 use rand::thread_rng;
 
-use main::load_iris_dataset;
-use main::modellib::{self, Activation, EpochLog, LayerDescriptor, Model, ModelDescriptor};
-use main::util_lib::normalize_data;
+use fenn_networks::load_iris_dataset;
+use fenn_networks::modellib::multi_layer::*;
+use fenn_networks::modellib::common::*;
+use fenn_networks::util_lib::normalize_data;
 
 #[test]
 fn iris_classifier() {
@@ -19,30 +20,30 @@ fn iris_classifier() {
 
     let first = LayerDescriptor {
         layer_size: (8, 4),
-        weight_init_type: modellib::WeightInitType::Random((-0.1, 0.1)),
-        bias_init_type: modellib::WeightInitType::Zero,
+        weight_init_type: WeightInitType::Random((-0.1, 0.1)),
+        bias_init_type: WeightInitType::Zero,
         activation: Activation::Sig,
     };
     let hidden1 = LayerDescriptor {
         layer_size: (4, 8),
-        weight_init_type: modellib::WeightInitType::Random((-0.1, 0.1)),
-        bias_init_type: modellib::WeightInitType::Zero,
+        weight_init_type: WeightInitType::Random((-0.1, 0.1)),
+        bias_init_type: WeightInitType::Zero,
         activation: Activation::Sig,
     };
     let output = LayerDescriptor {
         layer_size: (3, 4),
-        weight_init_type: modellib::WeightInitType::Random((-0.1, 0.1)),
-        bias_init_type: modellib::WeightInitType::Zero,
+        weight_init_type: WeightInitType::Random((-0.1, 0.1)),
+        bias_init_type: WeightInitType::Zero,
         activation: Activation::Iden,
     };
 
     let model_desc = ModelDescriptor {
         layer_descriptors: vec![first, hidden1, output],
-        loss_kind: modellib::LossKind::MSE,
-        optimizer: modellib::Optimizer::adam_default(),
+        loss_kind: LossKind::MSE,
+        optimizer: Optimizer::adam_default(),
     };
 
-    let mut model = Model::new(model_desc);
+    let mut model = MultiLayerModel::new(model_desc);
     model.train(1e-3, 5000, 1e-4, EpochLog::Sparse, &train_data)
         .expect("training failed");
 

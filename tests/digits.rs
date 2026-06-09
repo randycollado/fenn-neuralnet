@@ -1,9 +1,10 @@
 use rand::seq::SliceRandom;
 use rand::thread_rng;
 
-use main::load_digits_dataset;
-use main::modellib::{self, Activation, EpochLog, LayerDescriptor, Model, ModelDescriptor};
-use main::util_lib::normalize_data;
+use fenn_networks::load_digits_dataset;
+use fenn_networks::util_lib::normalize_data;
+use fenn_networks::modellib::common::*;
+use fenn_networks::modellib::multi_layer::*;
 
 #[test]
 fn digits_classifier() {
@@ -22,30 +23,30 @@ fn digits_classifier() {
 
     let first = LayerDescriptor {
         layer_size: (32, 64),
-        weight_init_type: modellib::WeightInitType::Random((-0.1, 0.1)),
-        bias_init_type: modellib::WeightInitType::Zero,
+        weight_init_type: WeightInitType::Random((-0.1, 0.1)),
+        bias_init_type: WeightInitType::Zero,
         activation: Activation::Sig,
     };
     let hidden1 = LayerDescriptor {
         layer_size: (16, 32),
-        weight_init_type: modellib::WeightInitType::Random((-0.1, 0.1)),
-        bias_init_type: modellib::WeightInitType::Zero,
+        weight_init_type: WeightInitType::Random((-0.1, 0.1)),
+        bias_init_type: WeightInitType::Zero,
         activation: Activation::Sig,
     };
     let output = LayerDescriptor {
         layer_size: (10, 16),
-        weight_init_type: modellib::WeightInitType::Random((-0.1, 0.1)),
-        bias_init_type: modellib::WeightInitType::Zero,
+        weight_init_type: WeightInitType::Random((-0.1, 0.1)),
+        bias_init_type: WeightInitType::Zero,
         activation: Activation::Iden,
     };
 
     let model_desc = ModelDescriptor {
         layer_descriptors: vec![first, hidden1, output],
-        loss_kind: modellib::LossKind::MSE,
-        optimizer: modellib::Optimizer::adam_default(),
+        loss_kind: LossKind::MSE,
+        optimizer: Optimizer::adam_default(),
     };
 
-    let mut model = Model::new(model_desc);
+    let mut model = MultiLayerModel::new(model_desc);
     model.train(1e-3, 200, 1e-4, EpochLog::Sparse, &train_data)
         .expect("training failed");
 
